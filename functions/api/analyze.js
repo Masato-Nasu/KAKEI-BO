@@ -2,7 +2,11 @@ export async function onRequestPost(context) {
   try {
     const { request, env } = context;
     const suppliedPassword = request.headers.get('x-app-password') || '';
-    const appPassword = env.APP_PASSWORD || 'kakeibo';
+    const appPassword = typeof env.APP_PASSWORD === 'string' ? env.APP_PASSWORD : '';
+    // Fail closed: an explicitly configured strong deployment secret is required.
+    if (appPassword.length < 20 || appPassword !== appPassword.trim()) {
+      return json({ error: '認証設定が未完了です。管理者にお問い合わせください。' }, 503);
+    }
 
     if (request.headers.get('x-app-password-check') === '1') {
       if (suppliedPassword !== appPassword) {
@@ -39,7 +43,7 @@ export async function onRequestPost(context) {
     const prompt = buildPrompt(availableCategories, imageParts.length);
 
     const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
+      method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${env.OPENAI_API_KEY}`,
@@ -61,7 +65,7 @@ export async function onRequestPost(context) {
 
     const openaiData = await openaiRes.json();
     if (!openaiRes.ok) {
-      return json({ error: openaiData.error?.message || 'OpenAI API error' }, 500);
+      return json({ error: 'AI解析サービスでエラーが発生しました。' }, 502);
     }
 
     const text = openaiData.choices?.[0]?.message?.content || '{}';
@@ -88,7 +92,7 @@ export async function onRequestPost(context) {
       note: normalizeString(parsed.note),
     });
   } catch (error) {
-    return json({ error: error?.message || 'Unknown error' }, 500);
+    return json({ error: '解析処理に失敗しました。' }, 500);
   }
 }
 
