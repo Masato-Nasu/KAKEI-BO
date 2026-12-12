@@ -1,5 +1,5 @@
 const AUTH_KEY = 'kakei-bo-auth-ok-v1';
-const AUTH_FALLBACK_PASSWORD = 'kakeibo';
+let activeAppPassword = '';
 const STORAGE_KEY = 'kakei-bo-ledger-v5';
 const USER_DICT_KEY = 'kakei-bo-user-dict-v1';
 const CATEGORY_CONFIG_KEY = 'kakei-bo-category-config-v1';
@@ -148,7 +148,7 @@ let activeOwnerFilters = [];
 let expandedSummaryCategories = new Set();
 
 function isAuthorized() {
-  return localStorage.getItem(AUTH_KEY) === '1';
+  return !!activeAppPassword;
 }
 
 function showApp() {
@@ -166,13 +166,9 @@ async function verifyPassword(password) {
   const trimmed = String(password || '').trim();
   if (!trimmed) return { ok: false, error: 'パスワードを入力してください。' };
 
-  if (trimmed === AUTH_FALLBACK_PASSWORD) {
-    return { ok: true, fallback: true };
-  }
-
   try {
     const response = await fetch('/api/analyze', {
-      method: 'POST',
+      method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { 'x-app-password-check': '1', 'x-app-password': trimmed },
     });
     const data = await response.json().catch(() => ({}));
@@ -204,8 +200,7 @@ async function unlockApp(event) {
       return;
     }
 
-    localStorage.setItem(AUTH_KEY, '1');
-    sessionStorage.setItem('kakei-bo-password', password);
+    activeAppPassword = password;
     if (gatePasswordEl) gatePasswordEl.value = '';
     showApp();
   } finally {
@@ -1565,6 +1560,7 @@ if (removeExtraImageBtn) {
 
 analyzeBtn.addEventListener('click', async () => {
   if (!getSelectedFiles().length) return;
+  if (!isAuthorized()) { showGate('パスワードを入力してください。'); return; }
   analyzeBtn.disabled = true;
   saveBtn.disabled = true;
   statusEl.textContent = getSelectedFiles().length > 1 ? '2枚の画像をまとめてAIで解析中です…' : 'AIで解析中です…';
@@ -1577,15 +1573,16 @@ analyzeBtn.addEventListener('click', async () => {
     formData.append('categories', JSON.stringify(getCategoryOrder()));
 
     const response = await fetch('/api/analyze', {
-      method: 'POST',
+      method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: {
-        'x-app-password': localStorage.getItem(AUTH_KEY) === '1' ? (sessionStorage.getItem('kakei-bo-password') || AUTH_FALLBACK_PASSWORD) : '',
+        'x-app-password': activeAppPassword,
       },
       body: formData,
     });
 
     const data = await response.json();
     if (!response.ok) {
+      if (response.status === 401) { activeAppPassword = ''; showGate('パスワードを再入力してください。'); }
       throw new Error(data.error || '解析に失敗しました。');
     }
 
@@ -2388,10 +2385,9 @@ if (!ownersEl || !ownersEl.value.trim()) setFormOwners([]);
 if (monthFilterEl) monthFilterEl.value = '';
 initFixedCostManager();
 
-if (isAuthorized()) {
-  showApp();
-} else {
-  showGate('パスワードを入力してください。');
-}
+// Remove obsolete authentication markers only; never clear household records.
+try { localStorage.removeItem(AUTH_KEY); } catch {}
+try { sessionStorage.removeItem('kakei-bo-password'); } catch {}
+showGate('パスワードを入力してください。');
 
 renderHistory();
